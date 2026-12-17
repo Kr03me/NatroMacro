@@ -112,7 +112,7 @@ OnMessage(0x5560, nm_copyDebugLog)
 OnMessage(0x0020, nm_WM_SETCURSOR)
 
 ; set version identifier
-VersionID := "1.1.2"
+VersionID := "2.0.0"
 
 ;initial load warnings
 if (A_ScreenDPI != 96)
@@ -2557,10 +2557,10 @@ nm_MajorUpdateHelp(*)
 ; CREATE GUI
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 OnExit(GetOut)
-MainGui := Gui((AlwaysOnTop ? "+AlwaysOnTop " : "") "+Border +OwnDialogs", "Natro Macro (Loading 0%)")
+MainGui := Gui((AlwaysOnTop ? "+AlwaysOnTop " : "") "+Border +OwnDialogs", "Natro Macro by Kr03me (Loading 0%)")
 WinSetTransparent 255-floor(GuiTransparency*2.55), MainGui
 MainGui.Show("x" GuiX " y" GuiY " w490 h275")
-SetLoadingProgress(percent) => MainGui.Title := "Natro Macro (Loading " Round(percent) "%)"
+SetLoadingProgress(percent) => MainGui.Title := "Natro Macro by Kr03me (Loading " Round(percent) "%)"
 MainGui.OnEvent("Close", (*) => ExitApp())
 MainGui.SetFont("s8 cDefault Norm", "Tahoma")
 MainGui.SetFont("w700")
@@ -3550,7 +3550,7 @@ SetLoadingProgress(100)
 nm_LockTabs(0)
 nm_setStatus("Startup", "UI")
 TabCtrl.Focus()
-MainGui.Title := "Natro Macro"
+MainGui.Title := "Natro Macro by Kr03me"
 MainGui["StartButton"].Enabled := 1
 MainGui["PauseButton"].Enabled := 1
 MainGui["StopButton"].Enabled := 1
@@ -11612,6 +11612,28 @@ nm_gotoCannon(){
 		CloseRoblox()
 	}
 }
+nm_sweepForHive(key, ms, jump:=0){ ; strafe with 'key' until the hive button is detected or 'ms' elapses; returns 1 if at hive
+	global SC_Space
+	DllCall("GetSystemTimeAsFileTime","int64p",&s:=0)
+	n := lastJump := s, f := s + ms*10000, found := 0
+	SendInput "{" key " down}"
+	while (n < f)
+	{
+		if nm_ConfirmAtHive() {
+			found := 1
+			break
+		}
+		if (jump && (n - lastJump) > 15000000) { ; hop over small obstacles that block the strafe
+			SendInput "{" SC_Space " down}"
+			HyperSleep(50)
+			SendInput "{" SC_Space " up}"
+			lastJump := n
+		}
+		DllCall("GetSystemTimeAsFileTime","int64p",&n)
+	}
+	SendInput "{" key " up}"
+	return found
+}
 nm_findHiveSlot(){
 	global FwdKey, LeftKey, BackKey, RightKey, RotLeft, RotRight, ZoomIn, ZoomOut, KeyDelay, HiveConfirmed, bitmaps
 
@@ -11626,18 +11648,29 @@ nm_findHiveSlot(){
 	else
 	{
 		; find hive slot
-		DllCall("GetSystemTimeAsFileTime","int64p",&s:=0)
-		n := s, f := s+150000000
-		SendInput "{" LeftKey " down}"
-		while (n < f)
+		if nm_sweepForHive(LeftKey, 15000)
+			HiveConfirmed := 1
+		else
 		{
-			if nm_ConfirmAtHive() {
-				HiveConfirmed := 1
-				break
+			; walked off course: search the hive row again instead of resetting (which would lose the pollen)
+			nm_setStatus("Searching", "Hive")
+			for step in [[0, 0, RightKey], [BackKey, 2.5, LeftKey], [FwdKey, 5, RightKey]]
+			{
+				if step[1]
+				{
+					movement := nm_Walk(step[2], step[1])
+					nm_createWalk(movement)
+					KeyWait "F14", "D T5 L"
+					KeyWait "F14", "T10 L"
+					nm_endWalk()
+				}
+				if nm_sweepForHive(step[3], 20000, A_Index > 1)
+				{
+					HiveConfirmed := 1
+					break
+				}
 			}
-			DllCall("GetSystemTimeAsFileTime","int64p",&n)
 		}
-		SendInput "{" LeftKey " up}"
 	}
 
 	if (HiveConfirmed = 1) ; check that hive slot was not overrun, at the expense of a small delay
